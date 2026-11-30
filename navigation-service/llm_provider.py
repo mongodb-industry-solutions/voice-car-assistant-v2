@@ -1,10 +1,4 @@
-"""
-Text-completion provider selector — local Ollama vs cloud Grove (hosted Claude).
 
-`LLM_PROVIDER` (default "ollama") picks the implementation. Both expose one call,
-`complete(prompt) -> str`, so navigation's intent parser is provider-agnostic:
-local runs Ollama, Kanopy runs Grove-hosted Claude with no code change.
-"""
 
 import os
 

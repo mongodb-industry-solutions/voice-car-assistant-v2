@@ -7,6 +7,12 @@ so a bare checkout runs fully local and Kanopy runs the cloud model with no code
 change. Both branches return a LangChain BaseChatModel, so the agent graph is
 provider-agnostic.
 
+Grove is MongoDB's AI Gateway to hosted Claude, exposed as an Anthropic-compatible
+API. It authenticates with the standard Anthropic `x-api-key` header (the key is
+GROVE_API_KEY) and is reached at the gateway base URL, e.g.
+https://ai-gateway.corp.mongodb.com/anthropic (the SDK appends /v1/messages).
+GROVE_MODEL_ID is a gateway model name such as `claude-haiku-4-5`.
+"""
 
 import os
 

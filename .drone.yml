@@ -167,6 +167,54 @@ steps:
         from_secret: ecr_access_key
       secret_key:
         from_secret: ecr_secret_key
+    when:
+      paths:
+        include:
+          - search-service/**
+          - .drone.yml
+
+  # The deploy pins every sidecar to git-<sha>, so that tag must exist for all nine
+  # built services — even ones this commit did not touch. When the build above was
+  # skipped, copy the last published image onto this commit's tag: an ECR manifest
+  # copy, so no layers move and GitHub is never contacted.
+  #
+  # This runs UNCONDITIONALLY and no-ops when the tag is already there. That is
+  # deliberate: Drone path filters are evaluated against the commit's changed-file
+  # set, which behaves differently across merge commits and providers. If the filter
+  # over-matches we just rebuild as before; if it over-skips, this step still
+  # publishes the tag. Neither case can leave the deploy pulling a missing image.
+  - name: retag-search-service
+    # TODO: pin once you confirm an available tag (e.g. :2.17.0). Hosted on ECR
+    # Public rather than Docker Hub to stay clear of Docker Hub's pull limits.
+    image: public.ecr.aws/aws-cli/aws-cli:latest
+    environment:
+      AWS_ACCESS_KEY_ID:
+        from_secret: ecr_access_key
+      AWS_SECRET_ACCESS_KEY:
+        from_secret: ecr_secret_key
+      AWS_DEFAULT_REGION: us-east-1
+      REPO: industrysolutions/mobile-edge-in-car-voice-assistant-search-service
+      SRC_TAG: latest
+    commands:
+      - |
+        set -e
+        TAG=git-${DRONE_COMMIT_SHA:0:7}
+        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+          echo "$REPO:$TAG already published by the build step - nothing to retag"
+          exit 0
+        fi
+        echo "search-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
+        MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
+        if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
+          echo "ERROR: no $REPO:$SRC_TAG to copy from - build this service once first" >&2
+          exit 1
+        fi
+        MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
+        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
+          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
+        echo "published $REPO:$TAG"
 
   - name: publish-conversation-service
     image: plugins/kaniko-ecr
@@ -191,6 +239,43 @@ steps:
         from_secret: ecr_access_key
       secret_key:
         from_secret: ecr_secret_key
+    when:
+      paths:
+        include:
+          - conversation-service/**
+          - .drone.yml
+
+  # See retag-search-service for why this runs unconditionally.
+  - name: retag-conversation-service
+    image: public.ecr.aws/aws-cli/aws-cli:latest
+    environment:
+      AWS_ACCESS_KEY_ID:
+        from_secret: ecr_access_key
+      AWS_SECRET_ACCESS_KEY:
+        from_secret: ecr_secret_key
+      AWS_DEFAULT_REGION: us-east-1
+      REPO: industrysolutions/mobile-edge-in-car-voice-assistant-conversation-service
+      SRC_TAG: latest
+    commands:
+      - |
+        set -e
+        TAG=git-${DRONE_COMMIT_SHA:0:7}
+        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+          echo "$REPO:$TAG already published by the build step - nothing to retag"
+          exit 0
+        fi
+        echo "conversation-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
+        MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
+        if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
+          echo "ERROR: no $REPO:$SRC_TAG to copy from - build this service once first" >&2
+          exit 1
+        fi
+        MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
+        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
+          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
+        echo "published $REPO:$TAG"
 
   - name: publish-vss-telemetry-service
     image: plugins/kaniko-ecr
@@ -215,6 +300,43 @@ steps:
         from_secret: ecr_access_key
       secret_key:
         from_secret: ecr_secret_key
+    when:
+      paths:
+        include:
+          - vss-telemetry-service/**
+          - .drone.yml
+
+  # See retag-search-service for why this runs unconditionally.
+  - name: retag-vss-telemetry-service
+    image: public.ecr.aws/aws-cli/aws-cli:latest
+    environment:
+      AWS_ACCESS_KEY_ID:
+        from_secret: ecr_access_key
+      AWS_SECRET_ACCESS_KEY:
+        from_secret: ecr_secret_key
+      AWS_DEFAULT_REGION: us-east-1
+      REPO: industrysolutions/mobile-edge-in-car-voice-assistant-vss-telemetry-service
+      SRC_TAG: latest
+    commands:
+      - |
+        set -e
+        TAG=git-${DRONE_COMMIT_SHA:0:7}
+        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+          echo "$REPO:$TAG already published by the build step - nothing to retag"
+          exit 0
+        fi
+        echo "vss-telemetry-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
+        MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
+        if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
+          echo "ERROR: no $REPO:$SRC_TAG to copy from - build this service once first" >&2
+          exit 1
+        fi
+        MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
+        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
+          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
+        echo "published $REPO:$TAG"
 
   - name: publish-simulator
     image: plugins/kaniko-ecr
@@ -492,6 +614,43 @@ steps:
         from_secret: ecr_access_key
       secret_key:
         from_secret: ecr_secret_key
+    when:
+      paths:
+        include:
+          - search-service/**
+          - .drone.yml
+
+  # See retag-search-service in staging-combined for why this runs unconditionally.
+  - name: retag-search-service
+    image: public.ecr.aws/aws-cli/aws-cli:latest
+    environment:
+      AWS_ACCESS_KEY_ID:
+        from_secret: ecr_access_key
+      AWS_SECRET_ACCESS_KEY:
+        from_secret: ecr_secret_key
+      AWS_DEFAULT_REGION: us-east-1
+      REPO: industrysolutions/mobile-edge-in-car-voice-assistant-search-service-prod
+      SRC_TAG: prod-latest
+    commands:
+      - |
+        set -e
+        TAG=git-${DRONE_COMMIT_SHA:0:7}
+        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+          echo "$REPO:$TAG already published by the build step - nothing to retag"
+          exit 0
+        fi
+        echo "search-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
+        MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
+        if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
+          echo "ERROR: no $REPO:$SRC_TAG to copy from - build this service once first" >&2
+          exit 1
+        fi
+        MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
+        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
+          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
+        echo "published $REPO:$TAG"
 
   - name: publish-conversation-service
     image: plugins/kaniko-ecr
@@ -516,6 +675,43 @@ steps:
         from_secret: ecr_access_key
       secret_key:
         from_secret: ecr_secret_key
+    when:
+      paths:
+        include:
+          - conversation-service/**
+          - .drone.yml
+
+  # See retag-search-service in staging-combined for why this runs unconditionally.
+  - name: retag-conversation-service
+    image: public.ecr.aws/aws-cli/aws-cli:latest
+    environment:
+      AWS_ACCESS_KEY_ID:
+        from_secret: ecr_access_key
+      AWS_SECRET_ACCESS_KEY:
+        from_secret: ecr_secret_key
+      AWS_DEFAULT_REGION: us-east-1
+      REPO: industrysolutions/mobile-edge-in-car-voice-assistant-conversation-service-prod
+      SRC_TAG: prod-latest
+    commands:
+      - |
+        set -e
+        TAG=git-${DRONE_COMMIT_SHA:0:7}
+        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+          echo "$REPO:$TAG already published by the build step - nothing to retag"
+          exit 0
+        fi
+        echo "conversation-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
+        MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
+        if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
+          echo "ERROR: no $REPO:$SRC_TAG to copy from - build this service once first" >&2
+          exit 1
+        fi
+        MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
+        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
+          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
+        echo "published $REPO:$TAG"
 
   - name: publish-vss-telemetry-service
     image: plugins/kaniko-ecr
@@ -540,6 +736,43 @@ steps:
         from_secret: ecr_access_key
       secret_key:
         from_secret: ecr_secret_key
+    when:
+      paths:
+        include:
+          - vss-telemetry-service/**
+          - .drone.yml
+
+  # See retag-search-service in staging-combined for why this runs unconditionally.
+  - name: retag-vss-telemetry-service
+    image: public.ecr.aws/aws-cli/aws-cli:latest
+    environment:
+      AWS_ACCESS_KEY_ID:
+        from_secret: ecr_access_key
+      AWS_SECRET_ACCESS_KEY:
+        from_secret: ecr_secret_key
+      AWS_DEFAULT_REGION: us-east-1
+      REPO: industrysolutions/mobile-edge-in-car-voice-assistant-vss-telemetry-service-prod
+      SRC_TAG: prod-latest
+    commands:
+      - |
+        set -e
+        TAG=git-${DRONE_COMMIT_SHA:0:7}
+        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+          echo "$REPO:$TAG already published by the build step - nothing to retag"
+          exit 0
+        fi
+        echo "vss-telemetry-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
+        MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
+        if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
+          echo "ERROR: no $REPO:$SRC_TAG to copy from - build this service once first" >&2
+          exit 1
+        fi
+        MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
+          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
+        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
+          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
+        echo "published $REPO:$TAG"
 
   - name: publish-simulator
     image: plugins/kaniko-ecr

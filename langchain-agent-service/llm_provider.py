@@ -7,9 +7,11 @@ so a bare checkout runs fully local and Kanopy runs the cloud model with no code
 change. Both branches return a LangChain BaseChatModel, so the agent graph is
 provider-agnostic.
 
-Grove is MongoDB's gateway to hosted Claude, exposed as an Anthropic-compatible
-API. It authenticates with an `api-key` header (not Anthropic's `x-api-key`) and
-is reached at a Grove gateway base URL — same as leafy-wallet's graph.js.
+Grove is MongoDB's AI Gateway to hosted Claude, exposed as an Anthropic-compatible
+API. It authenticates with the standard Anthropic `x-api-key` header (the key is
+GROVE_API_KEY) and is reached at the gateway base URL, e.g.
+https://ai-gateway.corp.mongodb.com/anthropic (the SDK appends /v1/messages).
+GROVE_MODEL_ID is a gateway model name such as `claude-haiku-4-5`.
 """
 
 import os
@@ -37,9 +39,8 @@ def make_chat_llm():
             temperature=0,
             max_tokens=1024,
             anthropic_api_url=_GROVE_BASE_URL,
+            # Sent as the standard `x-api-key` header, which the AI Gateway expects.
             api_key=api_key,
-            # Grove authenticates with `api-key`, not Anthropic's own `x-api-key`.
-            default_headers={"api-key": api_key},
         )
 
     if LLM_PROVIDER == "ollama":

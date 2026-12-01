@@ -1,10 +1,4 @@
-"""
-Text-completion provider selector — local Ollama vs cloud Grove (hosted Claude).
 
-`LLM_PROVIDER` (default "ollama") picks the implementation. Both expose one call,
-`complete(prompt) -> str`, so navigation's intent parser is provider-agnostic:
-local runs Ollama, Kanopy runs Grove-hosted Claude with no code change.
-"""
 
 import os
 
@@ -28,9 +22,9 @@ def _grove():
                                   ("GROVE_BASE_URL", _GROVE_BASE_URL)) if not v]
         if missing:
             raise ValueError(f"LLM_PROVIDER=grove requires {', '.join(missing)}")
-        # Grove authenticates with `api-key`, not Anthropic's own `x-api-key`.
-        _grove_client = anthropic.Anthropic(base_url=_GROVE_BASE_URL, api_key=key,
-                                             default_headers={"api-key": key})
+        # The MongoDB AI Gateway is Anthropic-compatible and uses the standard `x-api-key`
+        # header (sent by the SDK from api_key). The SDK appends /v1/messages to base_url.
+        _grove_client = anthropic.Anthropic(base_url=_GROVE_BASE_URL, api_key=key)
     return _grove_client
 
 

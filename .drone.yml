@@ -195,15 +195,20 @@ steps:
       AWS_DEFAULT_REGION: us-east-1
       REPO: industrysolutions/mobile-edge-in-car-voice-assistant-search-service
       SRC_TAG: latest
-    commands:
+    commands: &retag_cpp_image
       - |
         set -e
         TAG=git-${DRONE_COMMIT_SHA:0:7}
-        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-          echo "$REPO:$TAG already published by the build step - nothing to retag"
+        # Existence check uses batch-get-image, NOT describe-images: describe-images
+        # reported a tag as absent that PutImage then rejected as already present,
+        # which failed the pipeline for a no-op.
+        DST=$(aws ecr batch-get-image --repository-name "$REPO" --image-ids imageTag="$TAG" \
+          --query 'images[0].imageId.imageDigest' --output text 2>/dev/null || true)
+        if [ -n "$DST" ] && [ "$DST" != "None" ]; then
+          echo "$REPO:$TAG already exists ($DST) - nothing to retag"
           exit 0
         fi
-        echo "search-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
+        echo "$REPO not rebuilt this commit - copying :$SRC_TAG to :$TAG"
         MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
           --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
         if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
@@ -212,9 +217,19 @@ steps:
         fi
         MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
           --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
-        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
-          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
-        echo "published $REPO:$TAG"
+        # PutImage is the only mutating call here. ImageAlreadyExistsException means
+        # the tag already points at this exact digest - the end state we wanted - so
+        # treat it as success instead of failing the build.
+        if aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
+          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" \
+          >/dev/null 2>/tmp/put-image.err; then
+          echo "published $REPO:$TAG"
+        elif grep -q ImageAlreadyExistsException /tmp/put-image.err; then
+          echo "$REPO:$TAG already points at this image - nothing to do"
+        else
+          cat /tmp/put-image.err >&2
+          exit 1
+        fi
 
   - name: publish-conversation-service
     image: plugins/kaniko-ecr
@@ -256,26 +271,7 @@ steps:
       AWS_DEFAULT_REGION: us-east-1
       REPO: industrysolutions/mobile-edge-in-car-voice-assistant-conversation-service
       SRC_TAG: latest
-    commands:
-      - |
-        set -e
-        TAG=git-${DRONE_COMMIT_SHA:0:7}
-        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-          echo "$REPO:$TAG already published by the build step - nothing to retag"
-          exit 0
-        fi
-        echo "conversation-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
-        MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
-          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
-        if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
-          echo "ERROR: no $REPO:$SRC_TAG to copy from - build this service once first" >&2
-          exit 1
-        fi
-        MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
-          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
-        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
-          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
-        echo "published $REPO:$TAG"
+    commands: *retag_cpp_image
 
   - name: publish-vss-telemetry-service
     image: plugins/kaniko-ecr
@@ -317,26 +313,7 @@ steps:
       AWS_DEFAULT_REGION: us-east-1
       REPO: industrysolutions/mobile-edge-in-car-voice-assistant-vss-telemetry-service
       SRC_TAG: latest
-    commands:
-      - |
-        set -e
-        TAG=git-${DRONE_COMMIT_SHA:0:7}
-        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-          echo "$REPO:$TAG already published by the build step - nothing to retag"
-          exit 0
-        fi
-        echo "vss-telemetry-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
-        MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
-          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
-        if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
-          echo "ERROR: no $REPO:$SRC_TAG to copy from - build this service once first" >&2
-          exit 1
-        fi
-        MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
-          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
-        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
-          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
-        echo "published $REPO:$TAG"
+    commands: *retag_cpp_image
 
   - name: publish-simulator
     image: plugins/kaniko-ecr
@@ -631,15 +608,22 @@ steps:
       AWS_DEFAULT_REGION: us-east-1
       REPO: industrysolutions/mobile-edge-in-car-voice-assistant-search-service-prod
       SRC_TAG: prod-latest
-    commands:
+    # Same script as staging-combined; YAML anchors do not cross documents, so it
+    # is anchored again here. Keep the two copies in sync.
+    commands: &retag_cpp_image_prod
       - |
         set -e
         TAG=git-${DRONE_COMMIT_SHA:0:7}
-        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-          echo "$REPO:$TAG already published by the build step - nothing to retag"
+        # Existence check uses batch-get-image, NOT describe-images: describe-images
+        # reported a tag as absent that PutImage then rejected as already present,
+        # which failed the pipeline for a no-op.
+        DST=$(aws ecr batch-get-image --repository-name "$REPO" --image-ids imageTag="$TAG" \
+          --query 'images[0].imageId.imageDigest' --output text 2>/dev/null || true)
+        if [ -n "$DST" ] && [ "$DST" != "None" ]; then
+          echo "$REPO:$TAG already exists ($DST) - nothing to retag"
           exit 0
         fi
-        echo "search-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
+        echo "$REPO not rebuilt this commit - copying :$SRC_TAG to :$TAG"
         MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
           --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
         if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
@@ -648,9 +632,19 @@ steps:
         fi
         MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
           --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
-        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
-          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
-        echo "published $REPO:$TAG"
+        # PutImage is the only mutating call here. ImageAlreadyExistsException means
+        # the tag already points at this exact digest - the end state we wanted - so
+        # treat it as success instead of failing the build.
+        if aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
+          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" \
+          >/dev/null 2>/tmp/put-image.err; then
+          echo "published $REPO:$TAG"
+        elif grep -q ImageAlreadyExistsException /tmp/put-image.err; then
+          echo "$REPO:$TAG already points at this image - nothing to do"
+        else
+          cat /tmp/put-image.err >&2
+          exit 1
+        fi
 
   - name: publish-conversation-service
     image: plugins/kaniko-ecr
@@ -692,26 +686,7 @@ steps:
       AWS_DEFAULT_REGION: us-east-1
       REPO: industrysolutions/mobile-edge-in-car-voice-assistant-conversation-service-prod
       SRC_TAG: prod-latest
-    commands:
-      - |
-        set -e
-        TAG=git-${DRONE_COMMIT_SHA:0:7}
-        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-          echo "$REPO:$TAG already published by the build step - nothing to retag"
-          exit 0
-        fi
-        echo "conversation-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
-        MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
-          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
-        if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
-          echo "ERROR: no $REPO:$SRC_TAG to copy from - build this service once first" >&2
-          exit 1
-        fi
-        MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
-          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
-        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
-          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
-        echo "published $REPO:$TAG"
+    commands: *retag_cpp_image_prod
 
   - name: publish-vss-telemetry-service
     image: plugins/kaniko-ecr
@@ -753,26 +728,7 @@ steps:
       AWS_DEFAULT_REGION: us-east-1
       REPO: industrysolutions/mobile-edge-in-car-voice-assistant-vss-telemetry-service-prod
       SRC_TAG: prod-latest
-    commands:
-      - |
-        set -e
-        TAG=git-${DRONE_COMMIT_SHA:0:7}
-        if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-          echo "$REPO:$TAG already published by the build step - nothing to retag"
-          exit 0
-        fi
-        echo "vss-telemetry-service unchanged - copying $REPO:$SRC_TAG to :$TAG"
-        MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" \
-          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifest' --output text)
-        if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
-          echo "ERROR: no $REPO:$SRC_TAG to copy from - build this service once first" >&2
-          exit 1
-        fi
-        MEDIA=$(aws ecr batch-get-image --repository-name "$REPO" \
-          --image-ids imageTag="$SRC_TAG" --query 'images[0].imageManifestMediaType' --output text)
-        aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
-          --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA" >/dev/null
-        echo "published $REPO:$TAG"
+    commands: *retag_cpp_image_prod
 
   - name: publish-simulator
     image: plugins/kaniko-ecr

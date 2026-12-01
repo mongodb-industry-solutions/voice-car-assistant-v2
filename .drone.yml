@@ -15,13 +15,9 @@ trigger:
 steps:
   - name: publish-frontend
     image: plugins/kaniko-ecr
-    # `next build` runs inside this kaniko pod and shares the limit with kaniko's
-    # own full-filesystem snapshots, so the frontend step needs more headroom than
-    # the Python/C++ steps. Requests are raised too: a Burstable pod whose usage
-    # far exceeds its request is a prime eviction candidate under node pressure.
     resources:
-      requests: { cpu: 1000, memory: 3072Mi }
-      limits: { cpu: 2000, memory: 6144Mi }
+      requests: { cpu: 1000, memory: 2048Mi }
+      limits: { cpu: 2000, memory: 4096Mi }
     settings:
       compressed_caching: false
       snapshot_mode: redo
@@ -342,11 +338,9 @@ trigger:
 steps:
   - name: publish-frontend
     image: plugins/kaniko-ecr
-    # Same headroom as staging-combined: `next build` shares this pod's memory
-    # limit with kaniko's own full-filesystem snapshots.
     resources:
-      requests: { cpu: 1000, memory: 3072Mi }
-      limits: { cpu: 2000, memory: 6144Mi }
+      requests: { cpu: 1000, memory: 2048Mi }
+      limits: { cpu: 2000, memory: 4096Mi }
     settings:
       compressed_caching: false
       snapshot_mode: redo

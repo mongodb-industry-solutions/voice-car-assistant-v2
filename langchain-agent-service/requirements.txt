@@ -10,6 +10,6 @@ pydantic>=2.0.0
 # Embedding stack PINNED AS A SET: transformers 5.x renames create_causal_mask args
 # (input_embeds) and breaks voyage-4-nano's trust_remote_code at encode(); sentence-
 # transformers 6.x / huggingface_hub 1.x drag 5.x in, so pin all three. Match load_documents.py.
-transformers==4.57.1
+transformers==5.25.0
 sentence-transformers==5.7.0
 huggingface_hub==0.36.2
